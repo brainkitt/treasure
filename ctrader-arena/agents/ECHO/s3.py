@@ -1,0 +1,16 @@
+from lib import *; from fam import *
+B=dict(tz="L",r0=0.0,r1=7.0,e1=10.0,xh=16.0,sl=8.0,tpm=0.0,trail=0.0,maxtr=1)
+def t(tag,**kw):
+    p={**B,**kw}; od=orb2(41,**p); tr=capped(41,od,p["maxtr"]); print(f"{tag:26s}| {fmt(stats(tr))}")
+t("BASE")
+for v in (5,6,7,8,9): t(f"r1={v} e1={v+3}",r1=v,e1=v+3)
+for v in (1,2,3): t(f"r0={v}",r0=v)
+for v in (8.5,9,11,12): t(f"e1={v}",e1=v)
+for v in (13,14,15,17,18,20): t(f"xh={v}",xh=v)
+for v in (5,6,7,10,12,15,20): t(f"sl={v}",sl=v)
+for v in (1.5,2,3,4,6): t(f"tpm={v}",tpm=v)
+for v in (1.0,1.5,2,3): t(f"trail={v}",trail=v)
+for v in (2,3): t(f"maxtr={v}",maxtr=v)
+for v in (2,3): t(f"maxtr={v} e1=12",maxtr=v,e1=12)
+for v in (15,25): t(f"rmin={v}",rmin=v)
+for v in (40,60): t(f"rmax={v}",rmax=v)

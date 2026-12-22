@@ -1,0 +1,12 @@
+; EchoGoldLondon - central preset (stop $10). Set InpServerUtcOffset / InpServerDst for YOUR broker's server clock.
+InpStopDistance=10.0
+InpLots=0.0
+InpRangeStartHour=0.0
+InpRangeEndHour=7.0
+InpEntryEndHour=10.0
+InpExitHour=16.0
+InpMaxSpread=0.60
+InpServerUtcOffset=0
+InpServerDst=0
+InpEquityStop=40.0
+InpMagic=20261222
