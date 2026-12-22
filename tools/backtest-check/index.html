@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backtest reality check</title>
+<meta name="claude:search" content="A tool for traders who buy or build trading bots. Load a MetaTrader 5 strategy tester report, a trade history CSV or a pasted list of trade profits, and it shows whether the result is likely a real edge or luck: profit factor, t-statistic, dependence on a few big winners, and a resampling simulation of profit, drawdown and the chance of losing half the account. A backtest audit, overfitting checker or expert advisor report analyzer with summary tiles, an equity curve and a verdict.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one working column - input bar on top, verdict and tiles, then two charts, then the checks table. */
+:root {
+  --bg: #f3f5f7; --panel: #ffffff; --ink: #17212b; --muted: #5b6875; --line: #d7dde3;
+  --accent: #0b6e75; --accent-ink: #ffffff;
+  --good: #1f7a45; --warn: #a86200; --crit: #b3261e;
+  --good-bg: #e2f2e8; --warn-bg: #fbeed6; --crit-bg: #fae3e1;
+  --display: "Bricolage Grotesque", "Trebuchet MS", sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", Arial, sans-serif;
+  --mono: "IBM Plex Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #10161b; --panel: #18212a; --ink: #e6ecf1; --muted: #98a6b3; --line: #2d3945;
+    --accent: #4fc3c9; --accent-ink: #062427;
+    --good: #6fd197; --warn: #f0b354; --crit: #ff8a80;
+    --good-bg: #173524; --warn-bg: #3b2c10; --crit-bg: #441d1a;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #10161b; --panel: #18212a; --ink: #e6ecf1; --muted: #98a6b3; --line: #2d3945;
+  --accent: #4fc3c9; --accent-ink: #062427;
+  --good: #6fd197; --warn: #f0b354; --crit: #ff8a80;
+  --good-bg: #173524; --warn-bg: #3b2c10; --crit-bg: #441d1a;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 16px/1.5 var(--body); }
+main { max-width: 1040px; margin: 0 auto; padding: 28px 16px 56px; display: flex; flex-direction: column; gap: 20px; }
+h1 { font: 700 2rem/1.1 var(--display); margin: 0; text-wrap: balance; }
+h2 { font: 600 1.05rem/1.2 var(--display); margin: 0 0 10px; text-wrap: balance; }
+p { margin: 0; }
+.lede { color: var(--muted); max-width: 65ch; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+.inputs { display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; }
+.inputs > * { min-width: 0; }
+label { display: block; font-size: .82rem; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+input[type="number"], textarea {
+  width: 100%; font: 400 .95rem var(--mono); color: var(--ink); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px;
+}
+textarea { min-height: 76px; resize: vertical; }
+input:focus-visible, textarea:focus-visible, button:focus-visible, .file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.file { display: inline-flex; align-items: center; gap: 8px; background: var(--accent); color: var(--accent-ink); font-weight: 600;
+  padding: 9px 14px; border-radius: 6px; cursor: pointer; }
+.file input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+button { font: 600 .9rem var(--body); color: var(--accent); background: transparent; border: 1px solid var(--accent);
+  border-radius: 6px; padding: 8px 12px; cursor: pointer; }
+.nums { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.note { font-size: .82rem; color: var(--muted); }
+.error { color: var(--crit); font-size: .88rem; font-weight: 500; }
+.source { font-size: .85rem; color: var(--muted); }
+.chip { display: inline-block; font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--warn-bg); color: var(--warn); }
+.verdict { display: flex; gap: 14px; align-items: flex-start; border-left: 6px solid var(--muted); }
+.verdict.good { border-left-color: var(--good); } .verdict.warn { border-left-color: var(--warn); } .verdict.crit { border-left-color: var(--crit); }
+.verdict h2 { font-size: 1.35rem; margin-bottom: 4px; }
+.verdict p { max-width: 70ch; }
+.tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; min-width: 0; }
+.tile .k { font-size: .78rem; color: var(--muted); font-weight: 600; }
+.tile .v { font: 500 1.3rem/1.3 var(--mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.charts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.charts > * { min-width: 0; }
+canvas { width: 100%; height: 220px; display: block; }
+.tablewrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+th, td { text-align: left; padding: 9px 10px; border-top: 1px solid var(--line); vertical-align: top; }
+th { font-size: .78rem; color: var(--muted); border-top: 0; }
+td.num { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pill { display: inline-block; min-width: 64px; text-align: center; font-size: .78rem; font-weight: 600; padding: 2px 8px; border-radius: 99px; }
+.pill.good { background: var(--good-bg); color: var(--good); } .pill.warn { background: var(--warn-bg); color: var(--warn); } .pill.crit { background: var(--crit-bg); color: var(--crit); }
+@media (max-width: 760px) {
+  .inputs, .charts { grid-template-columns: 1fr; }
+  .tiles { grid-template-columns: repeat(2, 1fr); }
+  h1 { font-size: 1.6rem; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Backtest reality check</h1>
+    <p class="lede">Load a backtest and see how much of its profit could be luck. Works with a MetaTrader 5 strategy tester report, a trade history CSV, or a pasted list of trade results. Nothing leaves your browser.</p>
+  </header>
+
+  <section class="panel inputs" aria-label="Your backtest">
+    <div>
+      <div class="row" style="margin-bottom:12px">
+        <label class="file" for="file">Choose report file<input id="file" type="file" accept=".htm,.html,.csv,.txt,.tsv"></label>
+        <button id="useExample" type="button">Load the example</button>
+      </div>
+      <label for="paste">Or paste trade results, one profit or loss per trade</label>
+      <textarea id="paste" placeholder="12.50&#10;-8.00&#10;31.20&#10;-8.00"></textarea>
+      <p id="error" class="error" role="alert" hidden></p>
+      <p class="source" id="source"></p>
+    </div>
+    <div>
+      <div class="nums">
+        <div><label for="balance">Starting balance</label><input id="balance" type="number" min="1" step="any" value="100"></div>
+        <div><label for="target">Profit you hope for</label><input id="target" type="number" min="0" step="any" value="500"></div>
+        <div><label for="horizon">Trades to simulate</label><input id="horizon" type="number" min="5" step="1" value="56"></div>
+        <div><label for="floor">Balance you call ruin</label><input id="floor" type="number" min="0" step="any" value="50"></div>
+      </div>
+      <p class="note" style="margin-top:10px">The simulation redraws your trades at random 5,000 times to show the range of outcomes the same strategy could have produced.</p>
+    </div>
+  </section>
+
+  <section id="verdict" class="panel verdict" aria-live="polite">
+    <div><h2 id="verdictTitle"></h2><p id="verdictText"></p></div>
+  </section>
+
+  <section class="tiles" id="tiles" aria-label="Summary"></section>
+
+  <section class="charts">
+    <div class="panel"><h2>Balance after each trade</h2><canvas id="equity" width="960" height="440" role="img" aria-label="Balance after each trade"></canvas></div>
+    <div class="panel"><h2 id="histTitle">Simulated profit</h2><canvas id="hist" width="960" height="440" role="img" aria-label="Distribution of simulated profit"></canvas></div>
+  </section>
+
+  <section class="panel">
+    <div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Checks</h2><button id="copy" type="button">Copy summary</button></div>
+    <div class="tablewrap"><table><thead><tr><th>Check</th><th>Value</th><th>Reading</th><th>What it means</th></tr></thead><tbody id="checks"></tbody></table></div>
+  </section>
+
+  <p class="note">A backtest that passes these checks can still fail live: costs, fills and market conditions change. This is a statistics check on the trades you loaded, not financial advice.</p>
+</main>
+
+<script>
+const EXAMPLE = [-10.05,48.16,-10.05,-10.05,-10.05,47.56,35.47,-10.05,-10.05,-10.05,48.44,10.71,-10.05,17.96,-10.05,54.46,-10.05,-10.05,-10.05,125.18,28.6,-10.05,8.59,-10.05,57.56,-10.05,12.52,-10.05,-10.05,36.86,-10.05,-10.05,-10.05,-10.05,-10.05,31.2,-10.05,60.11,-10.05,-10.05,-10.05,-10.05,3.14,21.6,12.71,-10.05,-10.05,-10.05,-10.05,-10.05,14.43,53.08,90.43,-10.05,-10.05,-10.05,-10.05,-10.05,23.9,50.33,-10.05,8.18,-10.05,-10.05,51.1,-10.05,29.23,-10.05];
+const $ = id => document.getElementById(id);
+let trades = EXAMPLE.slice(), sourceLabel = "example", isExample = true, lastSummary = "";
+
+// ---------- parsing ----------
+function num(s) {
+  if (s == null) return NaN;
+  let t = String(s).replace(/[\u00a0\s$€£]/g, "").replace(/[()]/g, m => m === "(" ? "-" : "");
+  if (/^-?\d{1,3}(\.\d{3})+,\d+$/.test(t)) t = t.replace(/\./g, "").replace(",", ".");   // 1.234,56
+  else if (/^-?\d+,\d+$/.test(t)) t = t.replace(",", ".");                                // 12,5
+  else t = t.replace(/,/g, "");                                                           // 1,234.56
+  return /^-?\d*\.?\d+(e-?\d+)?$/i.test(t) ? parseFloat(t) : NaN;
+}
+function parseHtmlReport(text) {
+  const doc = new DOMParser().parseFromString(text, "text/html");
+  const rows = [...doc.querySelectorAll("tr")].map(r => [...r.children].map(c => c.textContent.trim()));
+  let best = [];
+  for (let i = 0; i < rows.length; i++) {
+    const h = rows[i].map(x => x.toLowerCase());
+    const pi = h.indexOf("profit");
+    if (pi < 0) continue;
+    const di = h.indexOf("direction"), ci = h.indexOf("commission"), si = h.indexOf("swap"), ti = h.indexOf("type");
+    const out = [];
+    for (let j = i + 1; j < rows.length; j++) {
+      const r = rows[j];
+      if (r.length < h.length - 2) break;
+      const off = r.length - h.length;                        // some reports merge cells
+      const cell = k => k < 0 ? "" : r[k + (off < 0 && k > 0 ? off : 0)];
+      if (ti >= 0 && /balance|credit/i.test(cell(ti))) continue;
+      if (di >= 0 && !/out/i.test(cell(di))) continue;
+      const p = num(cell(pi));
+      if (isNaN(p)) continue;
+      out.push(p + (num(cell(ci)) || 0) + (num(cell(si)) || 0));
+    }
+    if (out.length > best.length) best = out;
+  }
+  return best;
+}
+function parseDelimited(text) {
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  if (!lines.length) return [];
+  const delim = [";", "\t", ","].find(d => lines[0].includes(d)) || null;
+  const split = l => delim ? l.split(delim).map(c => c.replace(/^"|"$/g, "").trim()) : [l];
+  const head = split(lines[0]);
+  if (head.some(c => isNaN(num(c)) && /[a-z]/i.test(c))) {
+    const pick = [/^net/i, /p&l|pnl/i, /profit/i].map(re => head.findIndex(c => re.test(c))).find(i => i >= 0);
+    if (pick == null) return [];
+    return lines.slice(1).map(l => num(split(l)[pick])).filter(v => !isNaN(v));
+  }
+  if (delim && head.length > 1 && lines.length > 1) return lines.map(l => num(split(l)[head.length - 1])).filter(v => !isNaN(v));
+  return text.split(/[\s;]+|,(?=\s|-?\d+\.)/).map(num).filter(v => !isNaN(v));
+}
+function decode(buf) {
+  const b = new Uint8Array(buf);
+  if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder("utf-16le").decode(buf);
+  if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder("utf-16be").decode(buf);
+  if (b.length > 3 && b[1] === 0 && b[3] === 0) return new TextDecoder("utf-16le").decode(buf);
+  return new TextDecoder("utf-8").decode(buf);
+}
+
+// ---------- statistics ----------
+function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function quantile(sorted, q) { const i = (sorted.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i); return sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo); }
+function analyse(p, balance, target, horizon, floor) {
+  const n = p.length, sum = p.reduce((a, b) => a + b, 0), mean = sum / n;
+  const wins = p.filter(x => x > 0), losses = p.filter(x => x < 0);
+  const gp = wins.reduce((a, b) => a + b, 0), gl = -losses.reduce((a, b) => a + b, 0);
+  const sd = Math.sqrt(p.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, n - 1));
+  let eq = balance, peak = balance, dd = 0, minEq = balance, streak = 0, maxStreak = 0; const curve = [balance];
+  for (const x of p) { eq += x; curve.push(eq); peak = Math.max(peak, eq); dd = Math.max(dd, peak - eq); minEq = Math.min(minEq, eq); streak = x < 0 ? streak + 1 : 0; maxStreak = Math.max(maxStreak, streak); }
+  const top = [...p].sort((a, b) => b - a), top3 = top.slice(0, Math.min(3, n)).reduce((a, b) => a + b, 0);
+  const sims = Math.max(500, Math.min(5000, Math.floor(4e6 / horizon))), r = rng(20261222);
+  const nets = new Float64Array(sims), dds = new Float64Array(sims); let hitFloor = 0, hitTarget = 0, lose = 0;
+  for (let s = 0; s < sims; s++) {
+    let e = balance, pk = balance, d = 0, mn = balance;
+    for (let k = 0; k < horizon; k++) { e += p[(r() * n) | 0]; if (e > pk) pk = e; if (pk - e > d) d = pk - e; if (e < mn) mn = e; }
+    nets[s] = e - balance; dds[s] = d; if (mn <= floor) hitFloor++; if (e - balance >= target) hitTarget++; if (e < balance) lose++;
+  }
+  const sn = Array.from(nets).sort((a, b) => a - b), sdd = Array.from(dds).sort((a, b) => a - b);
+  return { n, sum, mean, sd, t: sd > 0 ? mean / sd * Math.sqrt(n) : 0, pf: gl > 0 ? gp / gl : Infinity, win: wins.length / n,
+    avgWin: wins.length ? gp / wins.length : 0, avgLoss: losses.length ? -gl / losses.length : 0, dd, minEq, maxStreak, curve,
+    top3, withoutTop3: sum - top3, sims, nets: sn, q05: quantile(sn, .05), q50: quantile(sn, .5), q95: quantile(sn, .95),
+    dd95: quantile(sdd, .95), pFloor: hitFloor / sims, pTarget: hitTarget / sims, pLose: lose / sims };
+}
+
+// ---------- rendering ----------
+const money = v => (v < 0 ? "-" : "") + Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2, minimumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2 });
+const pct = v => (v * 100).toFixed(v < .1 && v > 0 ? 1 : 0) + "%";
+function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function setup(c) { const x = c.getContext("2d"); x.clearRect(0, 0, c.width, c.height); x.font = "22px " + css("--mono"); x.lineWidth = 2; return x; }
+function axis(x, W, H, m, lo, hi, fmt) {
+  x.strokeStyle = css("--line"); x.fillStyle = css("--muted"); x.lineWidth = 1; x.textAlign = "right"; x.textBaseline = "middle";
+  for (let i = 0; i <= 4; i++) { const v = lo + (hi - lo) * i / 4, y = H - m.b - (H - m.t - m.b) * i / 4; x.beginPath(); x.moveTo(m.l, y); x.lineTo(W - m.r, y); x.stroke(); x.fillText(fmt(v), m.l - 10, y); }
+}
+function niceRange(lo, hi) { if (lo === hi) { lo -= 1; hi += 1; } const pad = (hi - lo) * .06; return [lo - pad, hi + pad]; }
+function drawEquity(a, balance) {
+  const c = $("equity"), x = setup(c), W = c.width, H = c.height, m = { l: 110, r: 20, t: 16, b: 44 };
+  const [lo, hi] = niceRange(Math.min(...a.curve), Math.max(...a.curve));
+  axis(x, W, H, m, lo, hi, v => money(v).replace(/\.\d+$/, ""));
+  const X = i => m.l + (W - m.l - m.r) * i / (a.curve.length - 1), Y = v => H - m.b - (H - m.t - m.b) * (v - lo) / (hi - lo);
+  x.beginPath(); a.curve.forEach((v, i) => i ? x.lineTo(X(i), Y(v)) : x.moveTo(X(i), Y(v)));
+  x.strokeStyle = css("--accent"); x.lineWidth = 3; x.stroke();
+  x.lineTo(X(a.curve.length - 1), H - m.b); x.lineTo(X(0), H - m.b); x.closePath(); x.globalAlpha = .12; x.fillStyle = css("--accent"); x.fill(); x.globalAlpha = 1;
+  x.setLineDash([6, 6]); x.strokeStyle = css("--muted"); x.lineWidth = 1.5; x.beginPath(); x.moveTo(m.l, Y(balance)); x.lineTo(W - m.r, Y(balance)); x.stroke(); x.setLineDash([]);
+  x.fillStyle = css("--accent"); x.beginPath(); x.arc(X(a.curve.length - 1), Y(a.curve[a.curve.length - 1]), 6, 0, 7); x.fill();
+  x.fillStyle = css("--muted"); x.textAlign = "left"; x.textBaseline = "alphabetic"; x.fillText("trade 1", m.l, H - 12); x.textAlign = "right"; x.fillText("trade " + a.n, W - m.r, H - 12);
+}
+function drawHist(a, target) {
+  const c = $("hist"), x = setup(c), W = c.width, H = c.height, m = { l: 80, r: 20, t: 16, b: 44 };
+  const lo = a.nets[0], hi = a.nets[a.nets.length - 1], bins = 36, w = (hi - lo) / bins || 1, cnt = new Array(bins).fill(0);
+  for (const v of a.nets) cnt[Math.min(bins - 1, Math.floor((v - lo) / w))]++;
+  const top = Math.max(...cnt) / a.sims;
+  axis(x, W, H, m, 0, top, v => (v * 100).toFixed(0) + "%");
+  const X = v => m.l + (W - m.l - m.r) * (v - lo) / (hi - lo || 1), bw = (W - m.l - m.r) / bins;
+  cnt.forEach((n, i) => { const h = (H - m.t - m.b) * (n / a.sims) / top, mid = lo + (i + .5) * w; x.fillStyle = mid < 0 ? css("--crit") : (mid >= target ? css("--good") : css("--accent")); x.globalAlpha = .8; x.fillRect(m.l + i * bw + 1, H - m.b - h, bw - 2, h); });
+  x.globalAlpha = 1; x.fillStyle = css("--muted"); x.textBaseline = "alphabetic";
+  x.textAlign = "left"; x.fillText(money(lo).replace(/\.\d+$/, ""), m.l, H - 12); x.textAlign = "right"; x.fillText(money(hi).replace(/\.\d+$/, ""), W - m.r, H - 12);
+  const mx = X(a.q50); x.strokeStyle = css("--ink"); x.lineWidth = 2; x.beginPath(); x.moveTo(mx, m.t); x.lineTo(mx, H - m.b); x.stroke();
+  x.fillStyle = css("--ink"); x.textAlign = mx > W / 2 ? "right" : "left"; x.fillText("median " + money(a.q50).replace(/\.\d+$/, ""), mx + (mx > W / 2 ? -8 : 8), m.t + 22);
+}
+function render() {
+  const balance = Math.max(1, +$("balance").value || 100), target = Math.max(0, +$("target").value || 0);
+  const horizon = Math.max(5, Math.min(20000, Math.round(+$("horizon").value || trades.length))), floor = Math.max(0, +$("floor").value || 0);
+  const a = analyse(trades, balance, target, horizon, floor);
+  $("source").innerHTML = ""; const src = $("source");
+  src.textContent = `${a.n} trades loaded from ${sourceLabel}. `;
+  if (isExample) { const chip = document.createElement("span"); chip.className = "chip"; chip.textContent = "Example data"; src.append(chip); }
+
+  // verdict
+  let level, title, text;
+  const fewWinners = a.sum > 0 && a.top3 / a.sum > .5, tail = a.win > .85 && Math.abs(a.avgLoss) > 3 * a.avgWin;
+  if (a.n < 30) { level = "warn"; title = "Too few trades to judge"; text = `${a.n} trades cannot separate skill from luck. Aim for at least 100 before trusting any figure below.`; }
+  else if (a.sum <= 0 || a.t < 1) { level = "crit"; title = "No evidence of an edge"; text = "The average trade is not distinguishable from zero. A random strategy produces results like this routinely."; }
+  else if (tail) { level = "crit"; title = "Wins often, but one loss can erase many wins"; text = "A very high win rate with losses several times the size of wins is the pattern of grid and martingale systems. The backtest probably has not met its worst case yet."; }
+  else if (a.t < 2) { level = "warn"; title = "Weak evidence of an edge"; text = "The result is positive but well inside the range that luck alone produces. Treat the profit figure as an optimistic guess."; }
+  else if (fewWinners || a.pFloor >= .1) { level = "warn"; title = "Probably an edge, with real risk attached"; text = (fewWinners ? "More than half the profit comes from three trades. " : "") + (a.pFloor >= .1 ? `In ${pct(a.pFloor)} of simulations the balance fell to ${money(floor)} or lower along the way.` : ""); }
+  else if (a.t < 3) { level = "good"; title = "Some evidence of an edge"; text = "The average trade is clearly positive for this sample. Check that it also holds on data the strategy was not tuned on."; }
+  else { level = "good"; title = "Strong evidence of an edge in this sample"; text = "The result is unlikely to be luck alone. Confirm it on unseen data and with realistic costs."; }
+  $("verdict").className = "panel verdict " + level; $("verdictTitle").textContent = title; $("verdictText").textContent = text;
+
+  const tiles = [["Trades", a.n], ["Net profit", money(a.sum)], ["Profit factor", isFinite(a.pf) ? a.pf.toFixed(2) : "no losses"], ["Win rate", pct(a.win)], ["Max drawdown", money(a.dd)], ["Lowest balance", money(a.minEq)]];
+  $("tiles").replaceChildren(...tiles.map(([k, v]) => { const d = document.createElement("div"); d.className = "tile"; d.innerHTML = '<div class="k"></div><div class="v"></div>'; d.children[0].textContent = k; d.children[1].textContent = v; return d; }));
+
+  const g = (ok, mid) => ok ? "good" : (mid ? "warn" : "crit"), word = { good: "Fine", warn: "Caution", crit: "Problem" };
+  const rows = [
+    ["Sample size", a.n + " trades", g(a.n >= 100, a.n >= 30), "Under 30 trades tells you almost nothing; 100 or more is a fair start."],
+    ["t-statistic of the average trade", a.t.toFixed(2), g(a.t >= 2, a.t >= 1), "How many standard errors the average trade sits above zero. Below 2, luck is a plausible explanation."],
+    ["Profit without the 3 best trades", money(a.withoutTop3), g(a.withoutTop3 > a.sum * .5, a.withoutTop3 > 0), "If a handful of trades carries the result, the next period may look very different."],
+    ["Average win and average loss", money(a.avgWin) + " / " + money(a.avgLoss), g(!tail, false), "Tiny wins with rare large losses hide the real risk until it arrives."],
+    ["Longest losing run", a.maxStreak + " trades", g(a.maxStreak * Math.abs(a.avgLoss) < balance * .3, a.maxStreak * Math.abs(a.avgLoss) < balance * .6), "Multiply by your average loss and ask whether the account survives it."],
+    [`Simulated profit over ${horizon} trades`, `${money(a.q05)} to ${money(a.q95)}`, g(a.q05 > 0, a.q50 > 0), "Nine in ten simulations land in this range. The median is " + money(a.q50) + "."],
+    [`Chance of reaching ${money(target)} profit`, pct(a.pTarget), g(a.pTarget >= .6, a.pTarget >= .3), "Share of simulations that met your target."],
+    ["Chance of ending with a loss", pct(a.pLose), g(a.pLose < .05, a.pLose < .2), "Share of simulations that finished below the starting balance."],
+    [`Chance the balance touches ${money(floor)}`, pct(a.pFloor), g(a.pFloor < .05, a.pFloor < .15), "Share of simulations that fell to your ruin level at any point."],
+    ["Drawdown to plan for", money(a.dd95), g(a.dd95 < balance * .3, a.dd95 < balance * .6), "Only 1 in 20 simulations had a deeper drawdown. Usually larger than the one in the backtest (" + money(a.dd) + ")."],
+  ];
+  $("checks").replaceChildren(...rows.map(([k, v, lv, why]) => { const tr = document.createElement("tr"); tr.innerHTML = '<td></td><td class="num"></td><td><span class="pill"></span></td><td></td>'; tr.children[0].textContent = k; tr.children[1].textContent = v; tr.children[2].firstChild.textContent = word[lv]; tr.children[2].firstChild.className = "pill " + lv; tr.children[3].textContent = why; return tr; }));
+  $("histTitle").textContent = `Simulated profit over ${horizon} trades`;
+  drawEquity(a, balance); drawHist(a, target);
+  lastSummary = `Backtest reality check: ${title}\n` + tiles.map(([k, v]) => `${k}: ${v}`).join("\n") + "\n" + rows.map(([k, v, lv]) => `${k}: ${v} (${word[lv]})`).join("\n");
+}
+function load(values, label, example) {
+  const err = $("error");
+  if (values.length < 5) { err.hidden = false; err.textContent = "Could not find at least 5 trade results in that " + (label === "pasted list" ? "text" : "file") + ". For a CSV, name the result column Profit, Net or PnL; for MetaTrader 5, save the tester report as HTML."; return; }
+  err.hidden = true; trades = values; sourceLabel = label; isExample = !!example;
+  if (!example) $("horizon").value = values.length;
+  render();
+}
+
+$("file").addEventListener("change", async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const text = decode(await f.arrayBuffer());
+  const vals = /<table|<tr/i.test(text) ? parseHtmlReport(text) : parseDelimited(text);
+  load(vals, f.name, false);
+});
+$("paste").addEventListener("input", e => { const v = parseDelimited(e.target.value); if (e.target.value.trim() === "") return; load(v, "pasted list", false); });
+$("useExample").addEventListener("click", () => { $("paste").value = ""; $("horizon").value = 56; load(EXAMPLE.slice(), "example", true); });
+for (const id of ["balance", "target", "horizon", "floor"]) $(id).addEventListener("input", render);
+$("copy").addEventListener("click", async () => { const b = $("copy"); try { await navigator.clipboard.writeText(lastSummary); b.textContent = "Copied"; } catch (_) { b.textContent = "Copy not allowed here"; } setTimeout(() => b.textContent = "Copy summary", 1800); });
+new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+addEventListener("claude:export", e => e.detail.setRows("#checks", lastSummary.split("\n").slice(1).map(l => ({ Check: l.split(": ")[0], Value: l.split(": ").slice(1).join(": ") }))));
+document.fonts && document.fonts.ready.then(render);
+render();
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
